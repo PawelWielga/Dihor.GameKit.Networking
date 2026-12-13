@@ -616,6 +616,89 @@ void main() {
       if (!releaseSecond.isCompleted) releaseSecond.complete();
     });
 
+    test('a dropped resume transport keeps reconnect exclusive', () async {
+      final dropInitial = Completer<void>();
+      final cancellation = DihorGameKitNetworkingCancellationSignal();
+      var connectionCount = 0;
+      final server =
+          await _ContinuityServer.start((socket, connectionIndex) async {
+        connectionCount = connectionIndex;
+        final iterator = StreamIterator<dynamic>(socket);
+        try {
+          final request = await _nextEnvelope(iterator);
+          if (connectionIndex == 1) {
+            socket.add(
+              _wire(
+                DihorGameKitNetworkingEnvelope.create(
+                  type: DihorGameKitNetworkingMessageTypes.connectAccepted,
+                  messageId: 'exclusive-reconnect-accepted',
+                  correlationId: request.messageId,
+                  payload: <String, Object?>{
+                    'connectionId': 'exclusive-reconnect-1',
+                    'peerId': 'exclusive-reconnect-peer',
+                    'resumeToken': 'exclusive-reconnect-token',
+                  },
+                ),
+              ),
+            );
+            await dropInitial.future;
+          } else {
+            expect(connectionIndex, 2);
+            expect(
+              request.type,
+              DihorGameKitNetworkingMessageTypes.resumeRequest,
+            );
+          }
+          await socket.close(WebSocketStatus.goingAway);
+        } finally {
+          await iterator.cancel();
+        }
+      });
+      addTearDown(() async {
+        if (!dropInitial.isCompleted) dropInitial.complete();
+        await server.close();
+      });
+
+      final client = await DihorGameKitNetworkingClient.connectLan(
+        server.descriptor,
+        peerId: 'exclusive-reconnect-peer',
+        heartbeatInterval: const Duration(seconds: 30),
+      );
+      addTearDown(client.close);
+
+      final initialClose = client.stateChanges.firstWhere(
+        (state) => state == DihorGameKitNetworkingConnectionState.closed,
+      );
+      dropInitial.complete();
+      await initialClose.timeout(const Duration(seconds: 2));
+
+      final attemptError = client.errors.firstWhere(
+        (error) => error is DihorGameKitNetworkingTransportException,
+      );
+      final reconnect = client.reconnect(
+        policy: DihorGameKitNetworkingReconnectPolicy(
+          maxAttempts: 2,
+          delay: const Duration(seconds: 5),
+        ),
+        cancellation: cancellation,
+      );
+      final cancelled = expectLater(
+        reconnect,
+        throwsA(isA<DihorGameKitNetworkingOperationCancelledException>()),
+      );
+      try {
+        await attemptError.timeout(const Duration(seconds: 2));
+        expect(
+            client.state, DihorGameKitNetworkingConnectionState.reconnecting);
+        await expectLater(client.reconnect(), throwsStateError);
+      } finally {
+        cancellation.cancel();
+        await cancelled;
+      }
+      expect(connectionCount, 2);
+      expect(client.state, DihorGameKitNetworkingConnectionState.closed);
+    });
+
     test('disconnect cancels reconnect during retry delay', () async {
       final dropFirst = Completer<void>();
       var connectionCount = 0;

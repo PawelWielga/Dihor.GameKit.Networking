@@ -237,7 +237,8 @@ final class DihorGameKitNetworkingClient {
     DihorGameKitNetworkingCancellationSignal? cancellation,
   }) async {
     _throwIfDisposed();
-    if (_state == DihorGameKitNetworkingConnectionState.connected ||
+    if (_activeReconnectCancellation != null ||
+        _state == DihorGameKitNetworkingConnectionState.connected ||
         _state == DihorGameKitNetworkingConnectionState.connecting ||
         _state == DihorGameKitNetworkingConnectionState.reconnecting ||
         _state == DihorGameKitNetworkingConnectionState.closing) {
@@ -752,7 +753,10 @@ final class DihorGameKitNetworkingClient {
     }
     _pendingConnection = null;
 
-    if (!_disposed) {
+    // The operation owning this handshake or shutdown publishes its final state.
+    if (!_disposed &&
+        _state != DihorGameKitNetworkingConnectionState.reconnecting &&
+        _state != DihorGameKitNetworkingConnectionState.closing) {
       _setState(DihorGameKitNetworkingConnectionState.closed);
     }
   }
