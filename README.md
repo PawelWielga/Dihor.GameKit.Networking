@@ -2,7 +2,9 @@
 
 Dihor.GameKit.Networking is a reusable **multiplayer communication/networking library** extracted from networking behavior proven in [Państwa Miasta](https://github.com/PawelWielga/panstwa-miasta).
 
-It is infrastructure below [PartyBeam](https://github.com/PawelWielga/PartyBeam), Państwa Miasta and future multiplayer products. It does not require consumers to adopt a player/host/shared-screen model.
+It is infrastructure below [PartyBeam.Platform](https://github.com/PawelWielga/PartyBeam.Platform), Państwa Miasta and future multiplayer products. It does not require consumers to adopt a player/host/shared-screen model.
+
+For the PartyBeam-specific integration priority and explicit list of work that does **not** block the ecosystem First MVP, see [docs/partybeam-first-mvp-roadmap.md](docs/partybeam-first-mvp-roadmap.md).
 
 ```text
 PartyBeam / Państwa Miasta / future multiplayer products
@@ -18,11 +20,29 @@ PartyBeam / Państwa Miasta / future multiplayer products
        LAN / SignalR / WebRTC
 ```
 
+## Relationship to PartyBeam.GameSdk
+
+`PartyBeam.GameSdk` is a PartyBeam-specific game-development contract/tooling project. It is **not** part of Dihor.GameKit.Networking and does not change this library's scope.
+
+The dependency direction is one-way:
+
+```text
+Dihor.GameKit.Networking
+          ^
+          |
+PartyBeam.Platform
+          ^
+          |
+PartyBeam games via PartyBeam product contracts
+```
+
+PartyBeam may translate neutral networking facts into PartyBeam participants/sessions through its own adapter/application layer. This repository must never depend on PartyBeam.Platform, PartyBeam.GameSdk, PartyBeam.GameCatalog or a PartyBeam game.
+
 ## 0.2 communication boundary
 
 `0.1.0-preview.1` proved the LAN transport, discovery and reconnect approach, but also exposed product concepts such as players, client roles, room sessions, authority and public/private game-state projections.
 
-`0.2.0-preview.1` corrected that boundary. Later previews added SignalR relay, browser WebRTC, automatic transport selection, synchronized monotonic timing and Android-compatible LAN hosting. `0.2.0-preview.7` adds reusable .NET connection lifecycle, timing scheduling, reconnect replay/deduplication and the Dart LAN runtime without changing protocol v2 or reintroducing product/session semantics.
+`0.2.0-preview.1` corrected that boundary. Later previews added SignalR relay, browser WebRTC, automatic transport selection, synchronized monotonic timing, Android-compatible LAN hosting, reusable .NET connection lifecycle, reconnect replay/deduplication and the Dart LAN runtime. `0.2.0-preview.8` hardens host lifecycle and deterministic LAN shutdown without changing protocol v2 or reintroducing product/session semantics.
 
 Repository/package/API naming changed to `Dihor.GameKit.Networking`, but protocol-v2 wire identifiers remain stable for compatibility. Existing `partygamekit://connect`, `/partygamekit`, `/partygamekit-relay`, `/partygamekit-webrtc-signaling` and `PartyGameKit.WebRtc*` signaling method names are intentionally preserved until an explicit protocol-versioned migration.
 
