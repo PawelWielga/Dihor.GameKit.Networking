@@ -16,6 +16,8 @@ The Dihor.GameKit.Networking C#, TypeScript and Dart protocol surfaces continue 
 
 `0.2.0-preview.8` keeps the wire protocol introduced in preview.1. Runtime orchestration, replay/deduplication, synchronized timing and the Dart LAN runtime use the existing connect/resume and opaque application envelopes.
 
+The unreleased Dart LAN runtime adds stable peer identity, resume credentials, heartbeat, explicit disconnect, and bounded, cancellable reconnect. It uses the same protocol-v2 wire format as the published packages.
+
 ## Protocol-v2 rules
 
 - protocol v2 uses neutral connect/resume/heartbeat/disconnect control messages;
@@ -39,7 +41,7 @@ The TypeScript selector is generic and can orchestrate browser-specific adapters
 
 Monotonic timing is transport-independent in both .NET and TypeScript. Callers decide how to carry probe IDs and peer timestamps over LAN, WebRTC, SignalR or another adapter. A reconnect or path replacement requires timing-state reset and resynchronization.
 
-Dart is no longer protocol-only: `clients/dart` provides direct LAN WebSocket connectivity against the same .NET listener and protocol-v2 application-message path. The current Dart runtime does not yet claim resume/reconnect, UDP discovery, automatic transport selection, SignalR, WebRTC or synchronized timing; those capabilities remain explicit follow-up work.
+Dart is no longer protocol-only: `clients/dart` provides direct LAN WebSocket connectivity against the same .NET listener, stable `PeerId` resume on replacement connections, liveness-only heartbeat, explicit disconnect and bounded/cancellable reconnect. The current Dart runtime does not yet claim UDP discovery, automatic transport selection, SignalR, WebRTC or synchronized timing; those capabilities remain explicit follow-up work.
 
 ## Version mismatch
 

@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- Added stable Dart peer identity and resume-credential storage.
+- Added protocol-v2 resume, heartbeat and explicit disconnect control flow.
+- Added manual bounded, cancellable reconnect with replacement ConnectionId semantics.
+- Added reconnect timeout, cancellation, dropped-connection and Dart-to-.NET resume coverage.
+- Keeps protocol v2 wire compatibility unchanged.
+
 ## 0.2.0-preview.8
 
 - Aligns the Dart LAN runtime with the preview.8 compatibility line.
