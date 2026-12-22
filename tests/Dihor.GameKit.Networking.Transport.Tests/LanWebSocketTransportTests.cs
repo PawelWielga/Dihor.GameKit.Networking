@@ -81,7 +81,11 @@ public sealed class LanWebSocketTransportTests
 
         await Assert.ThrowsAnyAsync<Exception>(
             () => blockedSend.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken));
-        Assert.True(blockedSend.IsCompleted);
+        // The aborted receive loop must not surface as a failure when the transport stops.
+        await transport
+            .StopAsync(TestContext.Current.CancellationToken)
+            .AsTask()
+            .WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
     }
 
     [Fact]

@@ -513,8 +513,11 @@ public sealed class LanWebSocketTransport : IMessageTransport
             }
         }
         catch (OperationCanceledException) when (
-            _stopSource.IsCancellationRequested || requestAborted.IsCancellationRequested)
+            _stopSource.IsCancellationRequested ||
+            requestAborted.IsCancellationRequested ||
+            !IsCurrent(connection))
         {
+            // Aborting an already removed connection also cancels its pending receive.
             closeReason = Volatile.Read(ref _stopped) != 0
                 ? TransportCloseReason.TransportStopped
                 : TransportCloseReason.RemoteClosed;
