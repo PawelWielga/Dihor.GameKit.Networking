@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.2.0-preview.9
 
 - Added stable Dart peer identity and resume-credential storage.
 - Added protocol-v2 resume, heartbeat and explicit disconnect control flow.

@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.2.0-preview.9 - 2026-12-22
+
+- Aligns the browser package with the preview.9 compatibility line.
+- Keeps protocol v2 and browser runtime behavior unchanged.
+
 ## 0.2.0-preview.8 - 2026-09-21
 
 - Aligns the browser package with the preview.8 compatibility line.

@@ -2,11 +2,24 @@
 
 All notable Dihor.GameKit.Networking changes are documented here. Package versions follow the policy in `docs/versioning.md`; the wire protocol has its own independent version.
 
-## Unreleased
+## 0.2.0-preview.9 - 2026-12-22
+
+Bounded LAN close, Dart connection continuity and a SignalR client security update on protocol v2.
 
 ### .NET LAN transport
 
-- bounds closing a connection whose peer stopped reading to one second and then aborts the socket. Previously `DisconnectAsync` waited behind the blocked send, which stopped the `ConnectionHostRuntime` maintenance loop for every other peer.
+- bounds closing a connection whose peer stopped reading to one second and then aborts the socket. Previously `DisconnectAsync` waited behind the blocked send, which stopped the `ConnectionHostRuntime` maintenance loop for every other peer;
+- treats a receive that is cancelled by such an abort as a closed connection instead of faulting the receive loop.
+
+### SignalR transport
+
+- updates the SignalR client for GHSA-334f-vvp4-7g6p.
+
+### Dart
+
+- adds stable peer identity, protocol-v2 resume, heartbeat and bounded reconnect to the Dart LAN runtime.
+
+Wire protocol `2` and the public .NET APIs are unchanged.
 
 ## 0.2.0-preview.8 - 2026-09-21
 
