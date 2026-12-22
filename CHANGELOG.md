@@ -2,6 +2,12 @@
 
 All notable Dihor.GameKit.Networking changes are documented here. Package versions follow the policy in `docs/versioning.md`; the wire protocol has its own independent version.
 
+## Unreleased
+
+### .NET LAN transport
+
+- bounds closing a connection whose peer stopped reading to one second and then aborts the socket. Previously `DisconnectAsync` waited behind the blocked send, which stopped the `ConnectionHostRuntime` maintenance loop for every other peer.
+
 ## 0.2.0-preview.8 - 2026-09-21
 
 Host lifecycle and deterministic LAN shutdown fixes on protocol v2.

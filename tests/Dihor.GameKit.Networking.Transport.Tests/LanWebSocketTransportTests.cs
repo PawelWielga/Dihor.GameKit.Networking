@@ -44,6 +44,47 @@ public sealed class LanWebSocketTransportTests
     }
 
     [Fact]
+    public async Task DisconnectingAPeerThatStoppedReadingIsBoundedAndReleasesItsBlockedSend()
+    {
+        await using var transport = await StartTransportAsync(TestContext.Current.CancellationToken);
+        await using var events = transport
+            .ReadEventsAsync(TestContext.Current.CancellationToken)
+            .GetAsyncEnumerator(TestContext.Current.CancellationToken);
+        await using var client = await LanWebSocketClient.ConnectAsync(
+            transport.CreateClientUri("127.0.0.1"),
+            ConnectHandshake("peer-a"),
+            cancellationToken: TestContext.Current.CancellationToken);
+        var opened = Assert.IsType<TransportConnectionOpened>(await NextAsync(events));
+
+        // The client never reads, so the socket buffers fill up and a send stays blocked.
+        var payload = new byte[64 * 1024];
+        Task blockedSend;
+        var sent = 0;
+        do
+        {
+            Assert.True(++sent < 2_000, "The send never blocked.");
+            blockedSend = transport
+                .SendAsync(opened.ConnectionId, payload, TestContext.Current.CancellationToken)
+                .AsTask();
+        }
+        while (await Task.WhenAny(
+            blockedSend,
+            Task.Delay(TimeSpan.FromMilliseconds(500), TestContext.Current.CancellationToken)) == blockedSend);
+
+        await transport
+            .DisconnectAsync(
+                opened.ConnectionId,
+                TransportCloseReason.Timeout,
+                TestContext.Current.CancellationToken)
+            .AsTask()
+            .WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+
+        await Assert.ThrowsAnyAsync<Exception>(
+            () => blockedSend.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken));
+        Assert.True(blockedSend.IsCompleted);
+    }
+
+    [Fact]
     public async Task ProtocolMismatchIsRejectedBeforeConnectionIsOpened()
     {
         await using var transport = await StartTransportAsync(TestContext.Current.CancellationToken);
