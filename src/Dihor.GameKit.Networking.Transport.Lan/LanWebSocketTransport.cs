@@ -18,6 +18,7 @@ public sealed class LanWebSocketTransport : IMessageTransport
     private const string ProtocolMismatchReason = "protocol-version-mismatch";
     private const string InvalidHandshakeReason = "invalid-handshake";
     private const int MaxHttpHeaderBytes = 16 * 1024;
+    private static readonly TimeSpan CloseTimeout = TimeSpan.FromSeconds(1);
     private const string WebSocketMagic = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11";
 
     private readonly LanWebSocketHostOptions _options;
@@ -512,8 +513,11 @@ public sealed class LanWebSocketTransport : IMessageTransport
             }
         }
         catch (OperationCanceledException) when (
-            _stopSource.IsCancellationRequested || requestAborted.IsCancellationRequested)
+            _stopSource.IsCancellationRequested ||
+            requestAborted.IsCancellationRequested ||
+            !IsCurrent(connection))
         {
+            // Aborting an already removed connection also cancels its pending receive.
             closeReason = Volatile.Read(ref _stopped) != 0
                 ? TransportCloseReason.TransportStopped
                 : TransportCloseReason.RemoteClosed;
@@ -862,21 +866,29 @@ public sealed class LanWebSocketTransport : IMessageTransport
         _ => "closed",
     };
 
+    /// <summary>
+    /// Sends a close frame when the peer still accepts data. A peer that stopped reading leaves an
+    /// earlier send holding the socket, so the close is bounded and then aborted; the abort also
+    /// releases that blocked send and the receive loop.
+    /// </summary>
     private static async ValueTask CloseSocketAsync(
         WebSocket socket,
         WebSocketCloseStatus status,
         string description,
         CancellationToken cancellationToken)
     {
+        using var closeSource = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        closeSource.CancelAfter(CloseTimeout);
         try
         {
             if (socket.State is WebSocketState.Open or WebSocketState.CloseReceived)
             {
-                await socket.CloseOutputAsync(status, description, cancellationToken).ConfigureAwait(false);
+                await socket.CloseOutputAsync(status, description, closeSource.Token).ConfigureAwait(false);
             }
         }
         catch (OperationCanceledException)
         {
+            socket.Abort();
         }
         catch (WebSocketException)
         {
