@@ -8,8 +8,8 @@
     <ManagePackageVersionsCentrally>false</ManagePackageVersionsCentrally>
   </PropertyGroup>
   <ItemGroup>
-    <PackageReference Include="Dihor.GameKit.Networking.Runtime" Version="0.2.0-preview.9" />
-    <PackageReference Include="Dihor.GameKit.Networking.Transport.Lan" Version="0.2.0-preview.9" />
-    <PackageReference Include="Dihor.GameKit.Networking.Discovery.Lan" Version="0.2.0-preview.9" />
+    <PackageReference Include="Dihor.GameKit.Networking.Runtime" Version="0.2.0-preview.10" />
+    <PackageReference Include="Dihor.GameKit.Networking.Transport.Lan" Version="0.2.0-preview.10" />
+    <PackageReference Include="Dihor.GameKit.Networking.Discovery.Lan" Version="0.2.0-preview.10" />
   </ItemGroup>
 </Project>

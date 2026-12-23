@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.2.0-preview.10 - 2026-12-23
 
 - Keeps the resume credential when a resume is rejected with `peer-already-connected` or `connection-already-bound`, and never clears a credential that another client sharing the store has rotated.
 - Closes a rejected connection with code `4008`; browsers refused the previous `1008` with `InvalidAccessError`.

@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.2.0-preview.10
+
+- Aligns the Dart protocol package with the preview.10 compatibility line.
+- Keeps the canonical protocol-v2 wire contract unchanged.
+
 ## 0.2.0-preview.9
 
 - Aligns the Dart protocol package with the preview.9 compatibility line.

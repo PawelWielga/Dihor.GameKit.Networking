@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.2.0-preview.10
+
+- Aligns the Dart LAN runtime with the preview.10 compatibility line.
+- Keeps protocol v2 and the Dart runtime behavior unchanged.
+
 ## 0.2.0-preview.9
 
 - Added stable Dart peer identity and resume-credential storage.
