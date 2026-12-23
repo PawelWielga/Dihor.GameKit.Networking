@@ -267,6 +267,18 @@ public sealed record ConnectionClientApplicationMessage
     public JsonElement Data { get; }
 }
 
+/// <summary>
+/// Another client resumed the same peer identity. The client runtime stops instead of reconnecting,
+/// because two clients sharing one credential store would otherwise replace each other forever.
+/// </summary>
+public sealed class ConnectionReplacedException : Exception
+{
+    public ConnectionReplacedException()
+        : base("Connection was replaced by another client using the same peer identity.")
+    {
+    }
+}
+
 public sealed class ConnectionRejectedException : Exception
 {
     public ConnectionRejectedException(

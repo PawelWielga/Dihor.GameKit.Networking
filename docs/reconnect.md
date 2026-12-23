@@ -60,6 +60,26 @@ A neutral resume flow is:
 
 Application state restoration may be implemented by the consumer sending its latest snapshot/state as an ordinary opaque message after resume.
 
+## Replacing a half-open connection
+
+A client can lose its network path long before the host notices. The host then still has a bound connection when the client returns. The resume token decides what happens:
+
+- **valid token**: the replacement connection takes over at once. The token is rotated and the old connection is closed with the reason `replaced`. Its late close or messages no longer affect the peer. `ConnectionHostRuntime` reports `ConnectionPeerDisconnected(CanResume: true)` followed by `ConnectionPeerConnected(IsResume: true)`;
+- **invalid or already rotated token**: the resume is rejected with `invalid-resume-credential` and the live connection is not affected;
+- **connect request without a token**: still rejected with `peer-already-connected` while the peer is connected.
+
+Consumers that use `ConnectionContinuityCoordinator` directly must close `ResumePeerResult.ReplacedConnectionId` with their transport.
+
+### Two clients sharing one identity
+
+Two browser tabs can share one `PeerId` and resume credential through `localStorage`. The tab that connected last owns the identity. The replaced client must not reconnect automatically, because it would read the rotated token and take the connection back, and the two tabs would replace each other forever.
+
+- `PartyGameClient` stops in state `closed` and emits `ConnectionReplacedError`. If the close frame was lost, it detects the replacement before reconnecting, because the stored token is no longer the one it last used;
+- `ConnectionClientRuntime` stops in state `Faulted` and reports `ConnectionReplacedException`. It relies on the close reason, so a lost close frame can cause one more takeover, after which the other client stops;
+- the Dart client reconnects only when the consumer calls `reconnect()`.
+
+The credential is kept, so an explicit user action can take the identity over again. Consumers must not call `connect()` or `reconnect()` automatically in response to a replacement.
+
 ## .NET runtime orchestration
 
 `ConnectionHostRuntime` applies `ConnectionContinuityCoordinator` to an `IMessageTransport`. It validates protocol-v2 connect/resume/heartbeat/disconnect messages, rotates resume tokens, sweeps heartbeat and reconnect deadlines, deduplicates application messages by stable peer and emits neutral connection events.

@@ -27,6 +27,7 @@ The protocol-v2 client provides:
 - neutral connect/disconnect state;
 - optional stable `PeerId` persistence;
 - resume credentials and automatic reconnect on a replacement WebSocket;
+- a `ConnectionReplacedError` on the `error` event, without automatic reconnect, when another client such as a second tab resumed the same peer identity. The credential is kept, so an explicit `connect()` or `reconnect()` takes the identity over again;
 - protocol-v2 admission and compatibility checks;
 - `partygamekit://connect` / JSON `ConnectionDescriptor` parsing;
 - `application.message` delivery with consumer-owned data;

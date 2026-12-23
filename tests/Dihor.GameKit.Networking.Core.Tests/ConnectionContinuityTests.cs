@@ -64,6 +64,54 @@ public sealed class ConnectionContinuityTests
     }
 
     [Fact]
+    public void ResumeWithValidCredentialReplacesStaleConnectionBeforeTimeout()
+    {
+        var now = Start;
+        var coordinator = CreateCoordinator(() => now, Tokens("token-1", "token-2"));
+        var peerId = new PeerId("peer-a");
+        var staleConnection = new ConnectionId("connection-1");
+        var replacementConnection = new ConnectionId("connection-2");
+        var registered = coordinator.Register(peerId, staleConnection);
+
+        now = now.AddSeconds(5);
+        var resumed = coordinator.Resume(peerId, registered.ResumeToken!, replacementConnection);
+        var lateClose = coordinator.MarkDisconnected(staleConnection);
+
+        Assert.Equal(ResumePeerStatus.Resumed, resumed.Status);
+        Assert.Equal("token-2", resumed.ResumeToken);
+        Assert.Equal(staleConnection, resumed.ReplacedConnectionId);
+        Assert.Equal(DisconnectPeerStatus.ConnectionNotFound, lateClose.Status);
+        Assert.False(coordinator.RecordHeartbeat(staleConnection));
+        Assert.Null(coordinator.GetPeerId(staleConnection));
+        Assert.Equal(peerId, coordinator.GetPeerId(replacementConnection));
+        Assert.Equal(1, coordinator.PeerCount);
+        Assert.Equal(1, coordinator.ConnectedPeerCount);
+        Assert.Equal(replacementConnection, coordinator.GetPresence(peerId)!.ConnectionId);
+    }
+
+    [Theory]
+    [InlineData("wrong-token")]
+    [InlineData("token-1")]
+    public void ResumeWithInvalidOrRotatedCredentialKeepsLiveConnection(string presentedToken)
+    {
+        var now = Start;
+        var coordinator = CreateCoordinator(() => now, Tokens("token-1", "token-2", "token-3"));
+        var peerId = new PeerId("peer-a");
+        var liveConnection = new ConnectionId("connection-2");
+        coordinator.Register(peerId, new ConnectionId("connection-1"));
+        coordinator.Resume(peerId, "token-1", liveConnection);
+
+        var result = coordinator.Resume(peerId, presentedToken, new ConnectionId("connection-3"));
+
+        Assert.Equal(ResumePeerStatus.InvalidResumeCredential, result.Status);
+        Assert.Null(result.ReplacedConnectionId);
+        Assert.Equal(liveConnection, coordinator.GetPresence(peerId)!.ConnectionId);
+        Assert.True(coordinator.RecordHeartbeat(liveConnection));
+        Assert.Equal(ResumePeerStatus.Resumed,
+            coordinator.Resume(peerId, "token-2", new ConnectionId("connection-4")).Status);
+    }
+
+    [Fact]
     public void HeartbeatTimeoutMarksConnectivityLossButKeepsLogicalPeer()
     {
         var now = Start;

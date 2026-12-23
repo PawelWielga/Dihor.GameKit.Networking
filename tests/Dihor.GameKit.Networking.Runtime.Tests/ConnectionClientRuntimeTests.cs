@@ -93,6 +93,35 @@ public sealed class ConnectionClientRuntimeTests
     }
 
     [Fact]
+    public async Task ReplacedConnectionStopsInsteadOfStealingTheIdentityBack()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        var peerId = new PeerId("peer-1");
+        var client = new RecordingClient();
+        client.Enqueue(Serialize(
+            ProtocolMessageTypes.ConnectAccepted,
+            "accepted-1",
+            new ConnectAcceptedPayload(new ConnectionId("connection-1"), peerId, "resume-1")));
+        var connector = new RecordingConnector(client);
+        var credentials = new MemoryConnectionResumeCredentialStore();
+        await using var runtime = new ConnectionClientRuntime(
+            connector,
+            credentials,
+            new ConnectionClientOptions(TimeSpan.FromMinutes(1), TimeSpan.Zero));
+        var failure = new TaskCompletionSource<Exception>(TaskCreationOptions.RunContinuationsAsynchronously);
+        runtime.ConnectionFailed += (_, exception) => failure.TrySetResult(exception);
+        await runtime.ConnectAsync(peerId, "room:1", cancellationToken);
+
+        client.Enqueue(new ClientTransportMessage(ReadOnlyMemory<byte>.Empty, IsClose: true, "replaced"));
+
+        Assert.IsType<ConnectionReplacedException>(
+            await failure.Task.WaitAsync(TimeSpan.FromSeconds(2), cancellationToken));
+        Assert.Equal(ConnectionClientState.Faulted, runtime.State);
+        Assert.Single(connector.Handshakes);
+        Assert.Equal("resume-1", (await credentials.ReadAsync("room:1", cancellationToken))?.ResumeToken);
+    }
+
+    [Fact]
     public async Task DisposeIsIdempotentAfterConnectedRuntimeStops()
     {
         var cancellationToken = TestContext.Current.CancellationToken;
