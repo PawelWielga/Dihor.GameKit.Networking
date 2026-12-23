@@ -2,7 +2,9 @@
 
 All notable Dihor.GameKit.Networking changes are documented here. Package versions follow the policy in `docs/versioning.md`; the wire protocol has its own independent version.
 
-## Unreleased
+## 0.2.0-preview.10 - 2026-12-23
+
+Immediate resume over a half-open connection on protocol v2.
 
 ### Resume over a half-open connection
 

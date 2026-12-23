@@ -1,9 +1,9 @@
 {
-  "version": "0.2.0-preview.9",
-  "tag": "v0.2.0-preview.9",
+  "version": "0.2.0-preview.10",
+  "tag": "v0.2.0-preview.10",
   "protocolVersion": 2,
   "license": "MIT",
-  "nugetFeedAsset": "dihor-gamekit-networking-nuget-feed-0.2.0-preview.9.zip",
+  "nugetFeedAsset": "dihor-gamekit-networking-nuget-feed-0.2.0-preview.10.zip",
   "nugetPackages": [
     "Dihor.GameKit.Networking.Core",
     "Dihor.GameKit.Networking.Protocol",
