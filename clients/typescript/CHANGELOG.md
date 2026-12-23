@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- Keeps the resume credential when a resume is rejected with `peer-already-connected` or `connection-already-bound`, and never clears a credential that another client sharing the store has rotated.
+- Closes a rejected connection with code `4008`; browsers refused the previous `1008` with `InvalidAccessError`.
+- Stops with `ConnectionReplacedError` instead of reconnecting when another client, such as a second tab, resumed the same identity.
+- Ignores late events of an abandoned socket, and rejects a pending `connect()` immediately when `disconnect()` is called.
+
 ## 0.2.0-preview.9 - 2026-12-22
 
 - Aligns the browser package with the preview.9 compatibility line.

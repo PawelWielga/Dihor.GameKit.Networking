@@ -86,6 +86,12 @@ public sealed record ResumePeerResult(
     string? ResumeToken = null)
 {
     public bool IsResumed => Status == ResumePeerStatus.Resumed;
+
+    /// <summary>
+    /// The still-bound connection that a successful resume replaced. It no longer represents the
+    /// peer, so the caller must close it with its transport. Null when the peer was awaiting resume.
+    /// </summary>
+    public ConnectionId? ReplacedConnectionId { get; init; }
 }
 
 public sealed record PeerTimedOut(
@@ -205,6 +211,11 @@ public sealed class ConnectionContinuityCoordinator
         }
     }
 
+    /// <summary>
+    /// Binds a peer to a replacement connection when the resume token is valid. A valid token also
+    /// replaces a connection that is still bound, because a half-open connection can outlive the
+    /// network path until the peer timeout. An invalid token never affects the bound connection.
+    /// </summary>
     public ResumePeerResult Resume(
         PeerId peerId,
         string resumeToken,
@@ -224,13 +235,9 @@ public sealed class ConnectionContinuityCoordinator
                 return new(ResumePeerStatus.UnknownPeer, peerId, replacementConnectionId);
             }
 
-            if (state.ConnectionId is not null)
-            {
-                return new(ResumePeerStatus.PeerAlreadyConnected, peerId, replacementConnectionId);
-            }
-
             var now = _utcNow();
-            if (state.ResumeUntil is not { } resumeUntil || now > resumeUntil)
+            var replacedConnectionId = state.ConnectionId;
+            if (replacedConnectionId is null && (state.ResumeUntil is not { } resumeUntil || now > resumeUntil))
             {
                 _peers.Remove(peerId);
                 return new(ResumePeerStatus.ReconnectWindowExpired, peerId, replacementConnectionId);
@@ -242,12 +249,20 @@ public sealed class ConnectionContinuityCoordinator
             }
 
             var nextResumeToken = CreateValidatedResumeToken();
+            if (replacedConnectionId is { } replaced)
+            {
+                _connections.Remove(replaced);
+            }
+
             state.ConnectionId = replacementConnectionId;
             state.LastSeenAt = now;
             state.ResumeUntil = null;
             state.ResumeTokenHash = HashToken(nextResumeToken);
             _connections.Add(replacementConnectionId, peerId);
-            return new(ResumePeerStatus.Resumed, peerId, replacementConnectionId, nextResumeToken);
+            return new(ResumePeerStatus.Resumed, peerId, replacementConnectionId, nextResumeToken)
+            {
+                ReplacedConnectionId = replacedConnectionId,
+            };
         }
     }
 

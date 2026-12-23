@@ -80,6 +80,24 @@ export class ConnectionRejectedError extends Error {
   }
 }
 
+/**
+ * Another connection resumed the same peer identity, for example a second
+ * browser tab. The client stops instead of reconnecting automatically, because
+ * two clients sharing one identity would otherwise replace each other forever.
+ * The stored resume credential is kept; an explicit connect() or reconnect()
+ * takes the identity over again.
+ */
+export class ConnectionReplacedError extends Error {
+  public constructor() {
+    super("Connection was replaced by another client using the same peer identity");
+    this.name = "ConnectionReplacedError";
+  }
+}
+
+// Browsers only let applications close with 1000 or 3000-4999.
+const connectionRejectedCloseCode = 4008;
+const connectionReplacedCloseReason = "replaced";
+
 export class PartyGameClient {
   private readonly identityStore: PeerIdentityStore;
   private readonly webSocketFactory: (url: string) => WebSocketLike;
@@ -102,6 +120,8 @@ export class PartyGameClient {
   } | null = null;
   private intentionallyClosing = false;
   private peerId: string | null = null;
+  /** Token last presented or received here; the shared store may hold a newer one. */
+  private lastResumeToken: string | null = null;
 
   public constructor(options: PartyGameClientOptions = {}) {
     this.configuredPeerId = options.peerId;
@@ -176,9 +196,11 @@ export class PartyGameClient {
       this.identityStore.clearResumeCredential(this.resumeScope(this.descriptor));
     }
     this.setState("closing");
-    socket?.close(1000, "client-disconnect");
     this.socket = null;
     this.connection = null;
+    socket?.close(1000, "client-disconnect");
+    this.pendingConnection?.reject(new Error("WebSocket closed before connection completed (client disconnect)"));
+    this.pendingConnection = null;
     this.setState("closed");
   }
 
@@ -217,6 +239,7 @@ export class PartyGameClient {
     const shouldResume = credential !== null && credential.peerId === this.peerId;
     if (forceResume && !shouldResume) throw new Error("No matching resume credential is available");
 
+    this.lastResumeToken = shouldResume && credential !== null ? credential.resumeToken : null;
     this.setState(forceResume || shouldResume ? "reconnecting" : "connecting");
     const socket = this.webSocketFactory(descriptor.endpoint);
     socket.binaryType = "arraybuffer";
@@ -240,9 +263,16 @@ export class PartyGameClient {
       socket.send(serializeMessage(createMessage(messageTypes.connectRequest, this.messageIdFactory(), payload)));
     };
 
-    socket.onmessage = (event) => void this.handleIncoming(event.data);
-    socket.onerror = () => this.emit("error", new Error("WebSocket transport error"));
-    socket.onclose = (event) => this.handleClose(event);
+    // Browsers can deliver events of an abandoned socket after its replacement opened.
+    socket.onmessage = (event) => {
+      if (this.socket === socket) void this.handleIncoming(event.data);
+    };
+    socket.onerror = () => {
+      if (this.socket === socket) this.emit("error", new Error("WebSocket transport error"));
+    };
+    socket.onclose = (event) => {
+      if (this.socket === socket) this.handleClose(event);
+    };
     return result;
   }
 
@@ -332,15 +362,20 @@ export class PartyGameClient {
 
   private rejectConnection(payload: ConnectRejectedPayload | ResumeRejectedPayload): void {
     const error = new ConnectionRejectedError(payload);
-    if (this.descriptor !== null && "peerId" in payload) {
-      this.identityStore.clearResumeCredential(this.resumeScope(this.descriptor));
+    if (this.descriptor !== null && "peerId" in payload && isTerminalResumeRejection(payload.code)) {
+      // Another client sharing this store may have rotated the credential meanwhile.
+      const scope = this.resumeScope(this.descriptor);
+      if (this.identityStore.getResumeCredential(scope)?.resumeToken === this.lastResumeToken) {
+        this.identityStore.clearResumeCredential(scope);
+      }
     }
     this.pendingConnection?.reject(error);
     this.pendingConnection = null;
     this.emit("error", error);
     this.intentionallyClosing = true;
-    this.socket?.close(1008, "connection-rejected");
+    const socket = this.socket;
     this.socket = null;
+    socket?.close(connectionRejectedCloseCode, "connection-rejected");
     this.setState("closed");
   }
 
@@ -352,12 +387,16 @@ export class PartyGameClient {
       this.pendingConnection.reject(new Error(`WebSocket closed before connection completed (${event.code})`));
       this.pendingConnection = null;
     }
+    if (!this.intentionallyClosing && event.reason === connectionReplacedCloseReason) {
+      this.stopAfterReplacement();
+      return;
+    }
     if (this.intentionallyClosing || !this.autoReconnect || this.descriptor === null || this.peerId === null) {
       this.setState("closed");
       return;
     }
-    const credential = this.identityStore.getResumeCredential(this.resumeScope(this.descriptor));
-    if (credential === null) {
+    const scope = this.resumeScope(this.descriptor);
+    if (this.identityStore.getResumeCredential(scope) === null) {
       this.setState("closed");
       return;
     }
@@ -365,8 +404,19 @@ export class PartyGameClient {
     this.cancelReconnect();
     this.reconnectHandle = setTimeout(() => {
       this.reconnectHandle = null;
+      // A lost close frame hides the replacement, but the rotated shared credential reveals it.
+      const credential = this.identityStore.getResumeCredential(scope);
+      if (credential !== null && credential.resumeToken !== this.lastResumeToken) {
+        this.stopAfterReplacement();
+        return;
+      }
       void this.openSocket(true).catch((error) => this.emit("error", asError(error)));
     }, this.reconnectDelayMs);
+  }
+
+  private stopAfterReplacement(): void {
+    this.setState("closed");
+    this.emit("error", new ConnectionReplacedError());
   }
 
   private startHeartbeat(): void {
@@ -411,6 +461,7 @@ export class PartyGameClient {
 
   private storeResumeCredential(peerId: string | undefined, resumeToken: string | undefined): void {
     if (peerId === undefined || resumeToken === undefined || this.descriptor === null) return;
+    this.lastResumeToken = resumeToken;
     this.identityStore.setResumeCredential({
       scope: this.resumeScope(this.descriptor),
       peerId,
@@ -427,6 +478,10 @@ export class PartyGameClient {
   private emit<K extends ClientEventName>(event: K, value: PartyGameClientEvents[K]): void {
     for (const listener of this.listeners.get(event) ?? []) listener(value);
   }
+}
+
+function isTerminalResumeRejection(code: string): boolean {
+  return code !== "peer-already-connected" && code !== "connection-already-bound";
 }
 
 function isConnectAcceptedPayload(value: unknown): value is ConnectAcceptedPayload {

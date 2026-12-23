@@ -5,6 +5,8 @@ import { resolve } from "node:path";
 import {
   LocalStorageIdentityStore,
   MemoryIdentityStore,
+  ConnectionRejectedError,
+  ConnectionReplacedError,
   PartyGameClient,
   createMessage,
   messageTypes,
@@ -196,6 +198,168 @@ test("anonymous connection does not acquire player or role semantics", async (t)
   client.disconnect();
 });
 
+const descriptorFixture = () => parseConnectionDescriptorJson(fixture("v2-connection-descriptor.json"));
+const credentialScope = "lan-websocket:channel:channel-a";
+const tick = (ms = 0): Promise<void> => new Promise((done) => { setTimeout(done, ms); });
+
+function createHarness(identityStore: MemoryIdentityStore, reconnectDelayMs = 0) {
+  const sockets: FakeWebSocket[] = [];
+  const errors: Error[] = [];
+  const client = new PartyGameClient({
+    peerId: "peer-a",
+    identityStore,
+    reconnectDelayMs,
+    heartbeatIntervalMs: 60_000,
+    webSocketFactory: (url) => {
+      const socket = new FakeWebSocket(url);
+      sockets.push(socket);
+      return socket;
+    },
+  });
+  client.on("error", (error) => errors.push(error));
+  return { client, sockets, errors };
+}
+
+function accept(socket: FakeWebSocket, resumeToken: string, type: string = messageTypes.resumeAccepted): void {
+  socket.receive(serializeMessage(createMessage(type, `accepted-${resumeToken}`, {
+    connectionId: `connection-${resumeToken}`,
+    peerId: "peer-a",
+    resumeToken,
+  })));
+}
+
+function rejectResume(socket: FakeWebSocket, code: string): void {
+  socket.receive(serializeMessage(createMessage(messageTypes.resumeRejected, "rejected", { peerId: "peer-a", code })));
+}
+
+function storeWithToken(resumeToken: string): MemoryIdentityStore {
+  const store = new MemoryIdentityStore();
+  store.setResumeCredential({ scope: credentialScope, peerId: "peer-a", resumeToken });
+  return store;
+}
+
+test("peer-already-connected keeps the resume credential and closes with a browser-allowed code", async (t) => {
+  const store = storeWithToken("token-1");
+  const { client, sockets, errors } = createHarness(store);
+  t.after(() => client.disconnect());
+
+  const rejected = client.connect(descriptorFixture());
+  sockets[0].open();
+  rejectResume(sockets[0], "peer-already-connected");
+  await assert.rejects(() => rejected, /peer-already-connected/);
+  await tick();
+
+  assert.deepEqual(errors.map((error) => error.name), ["ConnectionRejectedError"]);
+  assert.ok(errors[0] instanceof ConnectionRejectedError);
+  assert.equal(client.state, "closed");
+  assert.equal(sockets[0].readyState, 3);
+  assert.equal(store.getResumeCredential(credentialScope)?.resumeToken, "token-1");
+
+  const retried = client.connect(descriptorFixture());
+  sockets[1].open();
+  const resume = parseMessage<ResumeRequestPayload>(sockets[1].sent[0], messageTypes.resumeRequest);
+  assert.equal(resume.payload.resumeToken, "token-1");
+  accept(sockets[1], "token-2");
+  assert.equal((await retried).resumeToken, "token-2");
+});
+
+test("invalid credential is cleared unless another client already rotated it", async (t) => {
+  const store = storeWithToken("token-1");
+  const { client, sockets } = createHarness(store);
+  t.after(() => client.disconnect());
+
+  const first = client.connect(descriptorFixture());
+  sockets[0].open();
+  store.setResumeCredential({ scope: credentialScope, peerId: "peer-a", resumeToken: "token-2" });
+  rejectResume(sockets[0], "invalid-resume-credential");
+  await assert.rejects(() => first, /invalid-resume-credential/);
+  assert.equal(store.getResumeCredential(credentialScope)?.resumeToken, "token-2");
+
+  const second = client.connect(descriptorFixture());
+  sockets[1].open();
+  rejectResume(sockets[1], "invalid-resume-credential");
+  await assert.rejects(() => second, /invalid-resume-credential/);
+  assert.equal(store.getResumeCredential(credentialScope), null);
+});
+
+for (const [name, code, reason] of [
+  ["the host reports the replacement", 1000, "replaced"],
+  ["the close frame was lost", 1006, ""],
+] as const) {
+  test(`two clients sharing one identity do not steal the connection in a loop when ${name}`, async (t) => {
+    const store = new MemoryIdentityStore();
+    const first = createHarness(store);
+    const second = createHarness(store);
+    t.after(() => { first.client.disconnect(); second.client.disconnect(); });
+
+    const firstConnected = first.client.connect(descriptorFixture());
+    first.sockets[0].open();
+    accept(first.sockets[0], "token-1", messageTypes.connectAccepted);
+    await firstConnected;
+    const secondConnected = second.client.connect(descriptorFixture());
+    second.sockets[0].open();
+    accept(second.sockets[0], "token-2");
+    await secondConnected;
+
+    first.sockets[0].remoteClose(code, reason);
+    await tick(20);
+
+    assert.equal(first.sockets.length, 1);
+    assert.equal(first.client.state, "closed");
+    assert.ok(first.errors.some((error) => error instanceof ConnectionReplacedError));
+    assert.equal(second.client.state, "connected");
+    assert.equal(store.getResumeCredential(credentialScope)?.resumeToken, "token-2");
+  });
+}
+
+test("ordinary connection loss still resumes automatically", async (t) => {
+  const { client, sockets } = createHarness(new MemoryIdentityStore());
+  t.after(() => client.disconnect());
+  const connected = client.connect(descriptorFixture());
+  sockets[0].open();
+  accept(sockets[0], "token-1", messageTypes.connectAccepted);
+  await connected;
+
+  sockets[0].remoteClose(1006, "");
+  await tick(20);
+
+  assert.equal(sockets.length, 2);
+  sockets[1].open();
+  parseMessage(sockets[1].sent[0], messageTypes.resumeRequest);
+  accept(sockets[1], "token-2");
+  await tick();
+  assert.equal(client.state, "connected");
+});
+
+test("late close of an abandoned socket does not affect its replacement", async (t) => {
+  const { client, sockets } = createHarness(new MemoryIdentityStore());
+  t.after(() => client.disconnect());
+  const connected = client.connect(descriptorFixture());
+  sockets[0].open();
+  accept(sockets[0], "token-1", messageTypes.connectAccepted);
+  await connected;
+
+  // Browsers report onclose asynchronously, long after close() on a dead network.
+  sockets[0].deferClose = true;
+  client.disconnect();
+  const resumed = client.connect(descriptorFixture());
+  sockets[1].open();
+  accept(sockets[1], "token-2");
+  await resumed;
+  sockets[0].remoteClose(1006, "");
+
+  assert.equal(client.state, "connected");
+  assert.equal(client.activeConnection?.resumeToken, "token-2");
+});
+
+test("disconnect during the handshake rejects the pending connect", async () => {
+  const { client, sockets } = createHarness(new MemoryIdentityStore());
+  const pending = client.connect(descriptorFixture());
+  sockets[0].deferClose = true;
+  client.disconnect();
+  await assert.rejects(() => pending, /closed before connection completed/);
+});
+
 class FakeWebSocket implements WebSocketLike {
   public readyState = 0;
   public binaryType: BinaryType = "blob";
@@ -204,6 +368,7 @@ class FakeWebSocket implements WebSocketLike {
   public onclose: ((event: CloseEvent) => void) | null = null;
   public onerror: ((event: Event) => void) | null = null;
   public readonly sent: string[] = [];
+  public deferClose = false;
 
   public constructor(public readonly url: string) {}
 
@@ -214,7 +379,12 @@ class FakeWebSocket implements WebSocketLike {
   }
 
   public close(code = 1000, reason = ""): void {
-    this.readyState = 3;
+    // Same rule as the browser WebSocket API.
+    if (code !== 1000 && (code < 3000 || code > 4999)) {
+      throw new DOMException(`The close code ${code} is not allowed`, "InvalidAccessError");
+    }
+    this.readyState = this.deferClose ? 2 : 3;
+    if (this.deferClose) return;
     this.onclose?.({ code, reason } as CloseEvent);
   }
 

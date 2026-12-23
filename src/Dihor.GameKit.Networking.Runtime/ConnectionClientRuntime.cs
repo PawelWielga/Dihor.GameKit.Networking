@@ -224,7 +224,7 @@ public sealed class ConnectionClientRuntime : IAsyncDisposable
                     break;
                 }
 #pragma warning disable CA1031 // Session failures are reported and recovered by the reconnect loop.
-                catch (Exception exception)
+                catch (Exception exception) when (exception is not ConnectionReplacedException)
 #pragma warning restore CA1031
                 {
                     ConnectionFailed?.Invoke(this, exception);
@@ -296,6 +296,11 @@ public sealed class ConnectionClientRuntime : IAsyncDisposable
             var received = await activeClient.ReceiveAsync(cancellationToken).ConfigureAwait(false);
             if (received.IsClose)
             {
+                if (string.Equals(received.CloseDescription, "replaced", StringComparison.Ordinal))
+                {
+                    throw new ConnectionReplacedException();
+                }
+
                 return;
             }
 

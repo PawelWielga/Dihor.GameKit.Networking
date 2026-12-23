@@ -306,6 +306,11 @@ static async Task HandleHostMessageAsync(
                 new ResumeAcceptedPayload(received.ConnectionId, request.Payload.PeerId, resume.ResumeToken),
                 request.MessageId);
             await transport.SendAsync(received.ConnectionId, Utf8(ProtocolJson.Serialize(accepted)), cancellationToken);
+            if (resume.ReplacedConnectionId is { } replaced)
+            {
+                await transport.DisconnectAsync(replaced, TransportCloseReason.Replaced, cancellationToken);
+            }
+
             break;
         }
 

@@ -66,7 +66,7 @@ A typical resume flow is:
 3. replacement socket sends `connection.resume.request` with stable neutral `PeerId` and resume token;
 4. transport emits a new `TransportConnectionOpened` and the resume request;
 5. consumer calls `ConnectionContinuityCoordinator.Resume(peerId, token, newConnectionId)`;
-6. on success, the same logical `PeerId` is bound to the replacement connection and the resume token is rotated;
+6. on success, the same logical `PeerId` is bound to the replacement connection and the resume token is rotated. If the host had not noticed the drop yet, steps 1 and 2 did not happen; close `ReplacedConnectionId` from the result with `TransportCloseReason.Replaced`;
 7. the consumer independently decides whether any application state must be resent.
 
 Dihor.GameKit.Networking does not restore game state, preserve player slots or migrate game authority.

@@ -2,6 +2,22 @@
 
 All notable Dihor.GameKit.Networking changes are documented here. Package versions follow the policy in `docs/versioning.md`; the wire protocol has its own independent version.
 
+## Unreleased
+
+### Resume over a half-open connection
+
+- a resume with a valid token now replaces a connection that is still bound, instead of being rejected with `peer-already-connected` until the peer timeout. `ResumePeerResult.ReplacedConnectionId` names the replaced connection; callers that use `ConnectionContinuityCoordinator` directly must close it;
+- `ConnectionHostRuntime` closes the replaced connection with `TransportCloseReason.Replaced`, ignores its late close and reports `ConnectionPeerDisconnected(CanResume: true)` followed by `ConnectionPeerConnected(IsResume: true)`;
+- a resume with an invalid token while the peer is connected is rejected with `invalid-resume-credential` instead of `peer-already-connected` and does not affect the live connection;
+- `ConnectionHostRuntime.SendApplicationAsync` treats a peer as not connected until its resume acceptance is sent, so an application message cannot overtake it;
+- `ConnectionClientRuntime` stops with `ConnectionReplacedException` when its connection was replaced, so clients that share one identity do not replace each other in a loop.
+
+### TypeScript
+
+- keeps the resume credential after `peer-already-connected`, closes rejected connections with a code browsers allow and stops with `ConnectionReplacedError` after a replacement. See `clients/typescript/CHANGELOG.md`.
+
+Wire protocol `2` is unchanged. Hosts and clients should be upgraded together: an older client sharing one credential store with another client still reconnects automatically after being replaced.
+
 ## 0.2.0-preview.9 - 2026-12-22
 
 Bounded LAN close, Dart connection continuity and a SignalR client security update on protocol v2.

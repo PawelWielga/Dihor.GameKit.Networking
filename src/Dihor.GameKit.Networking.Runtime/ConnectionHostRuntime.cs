@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Runtime.CompilerServices;
 using System.Text;
 using System.Text.Json;
@@ -19,6 +20,8 @@ public sealed class ConnectionHostRuntime : IAsyncDisposable
     private readonly ConnectionContinuityCoordinator _continuity;
     private readonly MessageIdDeduplicator _deduplicator;
     private readonly Func<string> _messageIdFactory;
+    // Bound connections whose resume acceptance, which must be their first message, is not sent yet.
+    private readonly ConcurrentDictionary<ConnectionId, byte> _resumingConnections = new();
     private readonly object _lifecycleGate = new();
     private readonly object _messageIdGate = new();
     private readonly Channel<ConnectionHostEvent> _events = Channel.CreateUnbounded<ConnectionHostEvent>(
@@ -99,7 +102,8 @@ public sealed class ConnectionHostRuntime : IAsyncDisposable
 
         EnsureRunning();
         var presence = _continuity.GetPresence(peerId);
-        if (presence is not { State: PeerConnectionState.Connected, ConnectionId: { } connectionId })
+        if (presence is not { State: PeerConnectionState.Connected, ConnectionId: { } connectionId }
+            || _resumingConnections.ContainsKey(connectionId))
         {
             throw new InvalidOperationException($"Peer '{peerId}' is not currently connected.");
         }
@@ -388,10 +392,43 @@ public sealed class ConnectionHostRuntime : IAsyncDisposable
         }
 
         var request = parsed.Message;
-        var result = _continuity.Resume(
-            request.Payload.PeerId,
-            request.Payload.ResumeToken,
-            connectionId);
+        ResumePeerResult result;
+        _resumingConnections.TryAdd(connectionId, 0);
+        try
+        {
+            result = _continuity.Resume(
+                request.Payload.PeerId,
+                request.Payload.ResumeToken,
+                connectionId);
+            if (result.IsResumed)
+            {
+                if (result.ReplacedConnectionId is not null)
+                {
+                    // Consumers always observe a disconnect between two connects of the same peer.
+                    _events.Writer.TryWrite(new ConnectionPeerDisconnected(request.Payload.PeerId, CanResume: true));
+                }
+
+                var accepted = DihorGameKitNetworkingMessages.Create(
+                    ProtocolMessageTypes.ResumeAccepted,
+                    NextMessageId(),
+                    new ResumeAcceptedPayload(connectionId, request.Payload.PeerId, result.ResumeToken),
+                    request.MessageId);
+                try
+                {
+                    await SendProtocolAsync(connectionId, accepted, cancellationToken).ConfigureAwait(false);
+                }
+                catch (TransportException) when (result.ReplacedConnectionId is not null)
+                {
+                    await CloseReplacedAsync(result, cancellationToken).ConfigureAwait(false);
+                    throw;
+                }
+            }
+        }
+        finally
+        {
+            _resumingConnections.TryRemove(connectionId, out _);
+        }
+
         if (!result.IsResumed)
         {
             var code = result.Status switch
@@ -413,14 +450,14 @@ public sealed class ConnectionHostRuntime : IAsyncDisposable
             return;
         }
 
-        var accepted = DihorGameKitNetworkingMessages.Create(
-            ProtocolMessageTypes.ResumeAccepted,
-            NextMessageId(),
-            new ResumeAcceptedPayload(connectionId, request.Payload.PeerId, result.ResumeToken),
-            request.MessageId);
-        await SendProtocolAsync(connectionId, accepted, cancellationToken).ConfigureAwait(false);
         _events.Writer.TryWrite(new ConnectionPeerConnected(request.Payload.PeerId, IsResume: true));
+        await CloseReplacedAsync(result, cancellationToken).ConfigureAwait(false);
     }
+
+    private ValueTask CloseReplacedAsync(ResumePeerResult result, CancellationToken cancellationToken) =>
+        result.ReplacedConnectionId is { } replaced
+            ? TryDisconnectAsync(replaced, TransportCloseReason.Replaced, cancellationToken)
+            : ValueTask.CompletedTask;
 
     private async ValueTask HandleHeartbeatAsync(
         ConnectionId connectionId,
